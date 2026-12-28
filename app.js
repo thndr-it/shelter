@@ -1423,7 +1423,9 @@
   function applyTransform(animate = false) {
     mapStage.style.transition = animate ? "transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)" : "none";
     mapStage.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`;
-    zoomResetBtn.textContent = `${Math.round((scale / minScale) * 100)}%`;
+    const pct = Math.round((scale / minScale) * 100);
+    zoomResetBtn.textContent = `${pct}%`;
+    zoomResetBtn.classList.toggle("zoom-glow", pct > 200);
   }
 
   function fitMapToViewport(animate = false) {
