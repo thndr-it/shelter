@@ -74,9 +74,12 @@
   <div class="filterbar">
     <div class="zone-filters" id="zoneFilters">
       <button id="toggleClassPickerBtn" class="chip chip-classes" type="button" aria-expanded="false" aria-controls="classPickerPanel">
-        <span>Класи 1–11</span>
+        <span id="classPickerBtnLabel">Класи 1–11</span>
         <span class="chevron" aria-hidden="true">▾</span>
       </button>
+      <div class="week-picker-wrap">
+        <select id="weekSelect" class="week-select" aria-label="Тиждень очного навчання"></select>
+      </div>
       <button class="chip chip-active" data-zone="all" type="button">Усі приміщення</button>
       <button class="chip" data-zone="1" type="button"><span class="dot dot-1"></span>1.1–1.7</button>
       <button class="chip" data-zone="2" type="button"><span class="dot dot-2"></span>2.1–2.7</button>
@@ -88,7 +91,7 @@
   <!-- Quick Class Picker Panel (1–11) -->
   <div id="classPickerPanel" class="class-picker-panel hidden" role="region" aria-label="Швидкий вибір класу">
     <div class="class-picker-head">
-      <strong>Оберіть клас (1–11)</strong>
+      <strong id="classPickerTitle">Оберіть клас (1–11)</strong>
       <button id="closeClassPickerBtn" class="icon-btn" type="button" aria-label="Закрити список класів">&times;</button>
     </div>
     <div id="classPickerGrid" class="class-picker-grid"></div>
@@ -148,6 +151,13 @@
         </div>
         <div id="cardClasses" class="card-classes"></div>
         <p id="cardNote" class="card-note hidden"></p>
+        <div id="cardScheduleBox" class="card-schedule-box hidden">
+          <div class="card-schedule-head">
+            <span id="cardScheduleTitle" class="card-schedule-title"></span>
+            <span id="cardScheduleCount" class="card-schedule-count"></span>
+          </div>
+          <div id="cardScheduleWeeks" class="card-schedule-weeks"></div>
+        </div>
         <div id="cardRouteBox" class="card-route-box hidden">
           <div class="card-route-label">Маршрут від входу:</div>
           <div id="cardRouteBtns" class="card-route-btns"></div>
@@ -219,6 +229,11 @@
           <span>Колір тексту</span>
           <div id="labelColorSwatches" class="swatches"></div>
         </div>
+
+        <label class="field">
+          <span>Непрозорість тексту: <strong id="labelOpacityVal">100</strong>%</span>
+          <input id="labelOpacityInput" type="range" min="10" max="100" step="5" value="100" />
+        </label>
 
         <div class="field">
           <span>Фон напису</span>

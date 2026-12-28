@@ -274,13 +274,18 @@
   // Deep clone data from data.js
   const originalData = JSON.parse(JSON.stringify(window.SHELTER_DATA));
   if (!Array.isArray(originalData.annotations)) originalData.annotations = [];
+  if (!Array.isArray(originalData.schedule)) originalData.schedule = [];
   let data = isEditUrl ? loadInitialData() : JSON.parse(JSON.stringify(originalData));
   if (!Array.isArray(data.annotations)) data.annotations = [];
+  if (!Array.isArray(data.schedule)) data.schedule = JSON.parse(JSON.stringify(originalData.schedule));
 
   // App state
   let activeZone = "all";
+  let activeWeekId = "all";
+  let detectedWeekId = null;
   let searchQuery = "";
   let selectedRoomId = null;
+  let selectedClassName = null;
   let activeEntranceId = null;
   let editMode = isEditUrl;
   let editingRoomId = null;
@@ -305,6 +310,9 @@
   const searchStatus = document.getElementById("searchStatus");
   const zoneFilters = document.getElementById("zoneFilters");
   const toggleClassPickerBtn = document.getElementById("toggleClassPickerBtn");
+  const classPickerBtnLabel = document.getElementById("classPickerBtnLabel");
+  const classPickerTitle = document.getElementById("classPickerTitle");
+  const weekSelect = document.getElementById("weekSelect");
   const classPickerPanel = document.getElementById("classPickerPanel");
   const closeClassPickerBtn = document.getElementById("closeClassPickerBtn");
   const classPickerGrid = document.getElementById("classPickerGrid");
@@ -329,6 +337,10 @@
   const cardZone = document.getElementById("cardZone");
   const cardClasses = document.getElementById("cardClasses");
   const cardNote = document.getElementById("cardNote");
+  const cardScheduleBox = document.getElementById("cardScheduleBox");
+  const cardScheduleTitle = document.getElementById("cardScheduleTitle");
+  const cardScheduleCount = document.getElementById("cardScheduleCount");
+  const cardScheduleWeeks = document.getElementById("cardScheduleWeeks");
   const cardRouteBox = document.getElementById("cardRouteBox");
   const cardRouteBtns = document.getElementById("cardRouteBtns");
   const closeCardBtn = document.getElementById("closeCardBtn");
@@ -362,6 +374,8 @@
   const labelSizeVal = document.getElementById("labelSizeVal");
   const labelRotateInput = document.getElementById("labelRotateInput");
   const labelRotateVal = document.getElementById("labelRotateVal");
+  const labelOpacityInput = document.getElementById("labelOpacityInput");
+  const labelOpacityVal = document.getElementById("labelOpacityVal");
   const labelColorSwatches = document.getElementById("labelColorSwatches");
   const labelBgSwatches = document.getElementById("labelBgSwatches");
   const deleteLabelBtn = document.getElementById("deleteLabelBtn");
@@ -369,7 +383,7 @@
   const cancelLabelModalBtn = document.getElementById("cancelLabelModalBtn");
   const toastEl = document.getElementById("toast");
 
-  const TEXT_COLORS = ["#0F172A", "#DC2626", "#1D4ED8", "#0F766E", "#C2410C", "#7C3AED", "#FFFFFF"];
+  const TEXT_COLORS = ["#0F172A", "#64748B", "#DC2626", "#1D4ED8", "#0F766E", "#C2410C", "#7C3AED", "#FFFFFF"];
   const BG_COLORS = ["none", "#FFFFFF", "#FEF08A", "#FEE2E2", "#DCFCE7", "#DBEAFE", "#1D4ED8", "#DC2626", "#0F766E"];
   let selectedLabelColor = "#0F172A";
   let selectedLabelBg = "#FFFFFF";
@@ -554,10 +568,85 @@
     };
   }
 
+  function getTodayIso() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function detectCurrentWeekId() {
+    const schedule = Array.isArray(data.schedule) ? data.schedule : [];
+    if (schedule.length === 0) return null;
+    const today = getTodayIso();
+    for (const w of schedule) {
+      if (today >= w.start && today <= w.end) return w.id;
+    }
+    // На вихідних (субота/неділя) перед навчальним тижнем автоматично обираємо найближчий тиждень
+    const todayDate = new Date(`${today}T00:00:00`);
+    for (const w of schedule) {
+      const startDate = new Date(`${w.start}T00:00:00`);
+      const diffDays = Math.round((startDate - todayDate) / 86400000);
+      if (diffDays >= 1 && diffDays <= 2) return w.id;
+    }
+    return null;
+  }
+
+  function getActiveWeek() {
+    if (activeWeekId === "all") return null;
+    const schedule = Array.isArray(data.schedule) ? data.schedule : [];
+    return schedule.find((w) => w.id === activeWeekId) || null;
+  }
+
+  function getActiveWeekClassSet() {
+    const week = getActiveWeek();
+    if (!week || !Array.isArray(week.classes)) return null;
+    return new Set(week.classes.map((c) => normalizeText(c)));
+  }
+
+  function roomHasActiveWeekClass(roomId, weekSet) {
+    if (!weekSet) return true;
+    const room = data.rooms[roomId] || { classes: "" };
+    return parseClassesList(room.classes).some((c) => weekSet.has(normalizeText(c)));
+  }
+
+  function syncWeekUi() {
+    const week = getActiveWeek();
+    weekSelect.value = activeWeekId;
+    weekSelect.classList.toggle("active", Boolean(week));
+    classPickerBtnLabel.textContent = week ? "Очні класи" : "Класи 1–11";
+    classPickerTitle.textContent = week
+      ? `Очні класи (${week.label})`
+      : "Оберіть клас (1–11)";
+  }
+
+  function populateWeekSelector() {
+    const schedule = Array.isArray(data.schedule) ? data.schedule : [];
+    weekSelect.innerHTML = "";
+
+    const allOpt = document.createElement("option");
+    allOpt.value = "all";
+    allOpt.textContent = "📅 Усі тижні";
+    weekSelect.appendChild(allOpt);
+
+    schedule.forEach((w, idx) => {
+      const opt = document.createElement("option");
+      opt.value = w.id;
+      const nowTag = w.id === detectedWeekId ? " • зараз" : "";
+      opt.textContent = `Тиж. ${idx + 1}: ${w.label}${nowTag}`;
+      weekSelect.appendChild(opt);
+    });
+
+    weekSelect.closest(".week-picker-wrap").classList.toggle("hidden", schedule.length === 0);
+    syncWeekUi();
+  }
+
   function renderMap() {
     roomsLayer.innerHTML = "";
     const matched = getMatchedRoomIds();
     const hasSearch = Boolean(normalizeText(searchQuery));
+    const weekSet = getActiveWeekClassSet();
     const groups = getGroups();
 
     for (const [id, layout] of Object.entries(ROOM_LAYOUT)) {
@@ -575,9 +664,13 @@
       const isZoneHidden = activeZone !== "all" && layout.zone !== activeZone;
       const isMatch = matched.has(id);
       const isSelected = selectedRoomId === id;
+      const hasWeekMatch = roomHasActiveWeekClass(id, weekSet);
 
-      if (isZoneHidden || (hasSearch && !isMatch)) {
+      if (isZoneHidden || (hasSearch && !isMatch) || (!hasSearch && weekSet && !hasWeekMatch)) {
         g.classList.add("dimmed");
+      }
+      if (weekSet && hasWeekMatch && !isMatch && !isSelected) {
+        g.classList.add("week-active");
       }
       if (isMatch) g.classList.add("matched");
       if (isSelected) g.classList.add("selected");
@@ -662,7 +755,24 @@
           y: startY + idx * lineStep,
           "font-size": textLayout.fontSize
         });
-        t.textContent = line;
+        if (weekSet) {
+          const parts = line.split(/(\s*,\s*|\s*\/\s*)/);
+          for (const part of parts) {
+            if (!part) continue;
+            const isSep = /^(\s*,\s*|\s*\/\s*)$/.test(part);
+            const tspan = createSvgEl("tspan", {
+              class: isSep
+                ? "class-sep-week"
+                : weekSet.has(normalizeText(part))
+                  ? "class-on-week"
+                  : "class-off-week"
+            });
+            tspan.textContent = part;
+            t.appendChild(tspan);
+          }
+        } else {
+          t.textContent = line;
+        }
         textGroup.appendChild(t);
       });
 
@@ -924,6 +1034,9 @@
       const rotate = Number(ann.rotate) || 0;
       const color = ann.color || "#0F172A";
       const bg = ann.bg || "none";
+      const opacity = typeof ann.opacity === "number" && !Number.isNaN(ann.opacity)
+        ? Math.min(1, Math.max(0.1, ann.opacity))
+        : 1;
       const lines = String(ann.text || "").split("\n");
       const lineStep = size * 1.22;
       const maxChars = Math.max(...lines.map((l) => l.length), 1);
@@ -961,7 +1074,8 @@
           x: 0,
           y: startY + idx * lineStep,
           "font-size": size,
-          fill: color
+          fill: color,
+          opacity
         });
         t.textContent = line;
         g.appendChild(t);
@@ -999,6 +1113,7 @@
     roomListEl.innerHTML = "";
     const matched = getMatchedRoomIds();
     const hasSearch = Boolean(normalizeText(searchQuery));
+    const weekSet = getActiveWeekClassSet();
 
     const zonesOrder = ["1", "2", "3"];
     let visibleCount = 0;
@@ -1009,6 +1124,7 @@
       const roomIds = Object.keys(ROOM_LAYOUT).filter((id) => {
         if (ROOM_LAYOUT[id].zone !== z) return false;
         if (hasSearch && !matched.has(id)) return false;
+        if (!hasSearch && weekSet && !roomHasActiveWeekClass(id, weekSet)) return false;
         return true;
       });
 
@@ -1039,7 +1155,24 @@
 
         const cls = document.createElement("div");
         cls.className = "room-item-classes";
-        cls.textContent = room.classes || "—";
+        if (weekSet && room.classes) {
+          const parts = room.classes.split(/(\s*,\s*|\s*\/\s*)/);
+          for (const part of parts) {
+            if (!part) continue;
+            if (/^(\s*,\s*|\s*\/\s*)$/.test(part)) {
+              cls.appendChild(document.createTextNode(part));
+            } else {
+              const span = document.createElement("span");
+              span.className = weekSet.has(normalizeText(part))
+                ? "room-item-class-on"
+                : "room-item-class-off";
+              span.textContent = part;
+              cls.appendChild(span);
+            }
+          }
+        } else {
+          cls.textContent = room.classes || "—";
+        }
         body.appendChild(cls);
 
         if (room.note) {
@@ -1080,9 +1213,95 @@
         matched.size > 0
           ? `Знайдено приміщень: ${matched.size}`
           : "Нічого не знайдено";
+    } else if (weekSet) {
+      const activeWeek = getActiveWeek();
+      const activeRoomsCount = Object.keys(ROOM_LAYOUT).filter((id) =>
+        roomHasActiveWeekClass(id, weekSet)
+      ).length;
+      searchStatus.textContent = `Очно (${activeWeek.label}): ${activeWeek.classes.length} класів • ${activeRoomsCount} прим.`;
     } else {
       searchStatus.textContent = "";
     }
+  }
+
+  function getWeeksForClass(className) {
+    const schedule = Array.isArray(data.schedule) ? data.schedule : [];
+    const norm = normalizeText(className);
+    if (!norm) return [];
+    return schedule.filter(
+      (w) => Array.isArray(w.classes) && w.classes.some((c) => normalizeText(c) === norm)
+    );
+  }
+
+  function renderClassScheduleBox(items) {
+    const schedule = Array.isArray(data.schedule) ? data.schedule : [];
+    if (schedule.length === 0 || items.length === 0) {
+      cardScheduleBox.classList.add("hidden");
+      return;
+    }
+
+    // Якщо вибраний клас є серед класів цього приміщення — показуємо його індивідуальний розклад
+    const activeCls =
+      selectedClassName && items.some((i) => normalizeText(i) === normalizeText(selectedClassName))
+        ? items.find((i) => normalizeText(i) === normalizeText(selectedClassName))
+        : null;
+
+    cardScheduleWeeks.innerHTML = "";
+
+    if (!activeCls) {
+      cardScheduleTitle.textContent = "Індивідуальний графік класу";
+      cardScheduleCount.textContent = "";
+      cardScheduleCount.classList.add("hidden");
+      const hint = document.createElement("span");
+      hint.className = "card-schedule-hint";
+      hint.textContent = "Натисніть на клас вище, щоб побачити його очні тижні";
+      cardScheduleWeeks.appendChild(hint);
+      cardScheduleBox.classList.remove("hidden");
+      return;
+    }
+
+    const weeks = getWeeksForClass(activeCls);
+    cardScheduleTitle.textContent = `📅 Очний графік ${activeCls}`;
+    cardScheduleCount.classList.remove("hidden");
+
+    if (weeks.length === 0) {
+      cardScheduleCount.textContent = "немає в графіку";
+      const hint = document.createElement("span");
+      hint.className = "card-schedule-hint";
+      hint.textContent = "Для цього запису немає окремих дат у графіку III чверті.";
+      cardScheduleWeeks.appendChild(hint);
+      cardScheduleBox.classList.remove("hidden");
+      return;
+    }
+
+    cardScheduleCount.textContent =
+      weeks.length === schedule.length
+        ? `щотижня (${weeks.length}/${schedule.length})`
+        : `${weeks.length} з ${schedule.length} тиж.`;
+
+    for (const w of weeks) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "schedule-week-chip";
+      if (activeWeekId === w.id) btn.classList.add("active");
+      if (detectedWeekId === w.id) btn.classList.add("current-week");
+      btn.textContent = detectedWeekId === w.id ? `${w.label} • зараз` : w.label;
+      btn.title = "Переглянути карту на цей тиждень";
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        activeWeekId = activeWeekId === w.id ? "all" : w.id;
+        syncWeekUi();
+        renderMap();
+        renderSidebar();
+        renderRoomCard();
+        if (!classPickerPanel.classList.contains("hidden")) {
+          renderClassPicker();
+        }
+      });
+      cardScheduleWeeks.appendChild(btn);
+    }
+
+    cardScheduleBox.classList.remove("hidden");
   }
 
   function renderRoomCard() {
@@ -1102,6 +1321,17 @@
     cardClasses.innerHTML = "";
     const items = parseClassesList(room.classes);
     const q = normalizeText(searchQuery).replace(/[-\s]/g, "");
+    const weekSet = getActiveWeekClassSet();
+
+    // Автоматично обираємо клас для індивідуального графіка, якщо він один або точно збігається з пошуком
+    if (items.length > 0 && (!selectedClassName || !items.some((i) => normalizeText(i) === normalizeText(selectedClassName)))) {
+      if (q) {
+        const matchedItem = items.find((i) => normalizeText(i).replace(/[-\s]/g, "").includes(q));
+        if (matchedItem) selectedClassName = matchedItem;
+      } else if (items.length === 1) {
+        selectedClassName = items[0];
+      }
+    }
 
     if (items.length === 0) {
       const span = document.createElement("span");
@@ -1111,12 +1341,27 @@
       cardClasses.appendChild(span);
     } else {
       for (const item of items) {
-        const pill = document.createElement("span");
+        const pill = document.createElement("button");
+        pill.type = "button";
         pill.className = "class-pill";
         if (q && normalizeText(item).replace(/[-\s]/g, "").includes(q)) {
           pill.classList.add("highlight");
+        } else if (weekSet) {
+          pill.classList.add(weekSet.has(normalizeText(item)) ? "on-week" : "off-week");
+        }
+        if (selectedClassName && normalizeText(item) === normalizeText(selectedClassName)) {
+          pill.classList.add("selected-class");
         }
         pill.textContent = item;
+        pill.title = "Показати індивідуальний графік очного навчання";
+        pill.addEventListener("click", (e) => {
+          e.stopPropagation();
+          selectedClassName =
+            selectedClassName && normalizeText(selectedClassName) === normalizeText(item)
+              ? null
+              : item;
+          renderRoomCard();
+        });
         cardClasses.appendChild(pill);
       }
     }
@@ -1127,6 +1372,8 @@
     } else {
       cardNote.classList.add("hidden");
     }
+
+    renderClassScheduleBox(items);
 
     const allowed = getAllowedEntrancesForRoom(selectedRoomId);
     if (allowed.length > 0) {
@@ -1158,7 +1405,12 @@
     roomCard.classList.remove("hidden");
   }
 
-  function selectRoom(id, shouldFocus) {
+  function selectRoom(id, shouldFocus, focusClass = null) {
+    if (selectedRoomId !== id) {
+      selectedClassName = focusClass;
+    } else if (focusClass) {
+      selectedClassName = focusClass;
+    }
     selectedRoomId = id;
     activeEntranceId = getDefaultEntranceForRoom(id);
     renderMap();
@@ -1377,10 +1629,12 @@
   function buildClassIndex() {
     const entries = [];
     const counts = {};
+    const weekSet = getActiveWeekClassSet();
 
     for (const id of Object.keys(ROOM_LAYOUT)) {
       const room = data.rooms[id] || { classes: "" };
       for (const cls of parseClassesList(room.classes)) {
+        if (weekSet && !weekSet.has(normalizeText(cls))) continue;
         counts[cls] = (counts[cls] || 0) + 1;
         entries.push({ label: cls, roomId: id, zone: ROOM_LAYOUT[id].zone });
       }
@@ -1457,7 +1711,7 @@
           searchQuery = item.label;
           clearSearchBtn.classList.remove("hidden");
           setClassPickerOpen(false);
-          selectRoom(item.roomId, true);
+          selectRoom(item.roomId, true, item.label);
         });
 
         chips.appendChild(btn);
@@ -1483,6 +1737,23 @@
   });
 
   closeClassPickerBtn.addEventListener("click", () => setClassPickerOpen(false));
+
+  // Week schedule selector
+  weekSelect.addEventListener("change", () => {
+    activeWeekId = weekSelect.value;
+    syncWeekUi();
+    const weekSet = getActiveWeekClassSet();
+    if (selectedRoomId && !normalizeText(searchQuery) && weekSet && !roomHasActiveWeekClass(selectedRoomId, weekSet)) {
+      selectedRoomId = null;
+      activeEntranceId = null;
+    }
+    renderMap();
+    renderSidebar();
+    renderRoomCard();
+    if (!classPickerPanel.classList.contains("hidden")) {
+      renderClassPicker();
+    }
+  });
 
   // Zone filter chips
   zoneFilters.addEventListener("click", (e) => {
@@ -1511,6 +1782,7 @@
   // Room card buttons
   closeCardBtn.addEventListener("click", () => {
     selectedRoomId = null;
+    selectedClassName = null;
     activeEntranceId = null;
     renderMap();
     renderSidebar();
@@ -1586,10 +1858,15 @@
     labelTextInput.value = existing ? existing.text : "";
     const size = existing ? existing.size : 22;
     const rotate = existing ? existing.rotate : 0;
+    const opacityPct = existing && typeof existing.opacity === "number" && !Number.isNaN(existing.opacity)
+      ? Math.round(Math.min(1, Math.max(0.1, existing.opacity)) * 100)
+      : 100;
     labelSizeInput.value = size;
     labelSizeVal.textContent = size;
     labelRotateInput.value = rotate;
     labelRotateVal.textContent = rotate;
+    labelOpacityInput.value = opacityPct;
+    labelOpacityVal.textContent = opacityPct;
 
     selectedLabelColor = existing ? existing.color : "#0F172A";
     selectedLabelBg = existing ? existing.bg : "#FFFFFF";
@@ -1614,6 +1891,10 @@
 
   labelRotateInput.addEventListener("input", () => {
     labelRotateVal.textContent = labelRotateInput.value;
+  });
+
+  labelOpacityInput.addEventListener("input", () => {
+    labelOpacityVal.textContent = labelOpacityInput.value;
   });
 
   document.querySelectorAll(".rotate-presets button").forEach((btn) => {
@@ -1647,6 +1928,7 @@
     }
     const size = Number(labelSizeInput.value) || 22;
     const rotate = Number(labelRotateInput.value) || 0;
+    const opacity = Math.round(Number(labelOpacityInput.value) || 100) / 100;
 
     if (editingLabelId) {
       const target = data.annotations.find((a) => a.id === editingLabelId);
@@ -1656,6 +1938,7 @@
         target.rotate = rotate;
         target.color = selectedLabelColor;
         target.bg = selectedLabelBg;
+        target.opacity = opacity;
       }
       showToast("Напис оновлено");
     } else if (pendingLabelPos) {
@@ -1667,7 +1950,8 @@
         size,
         color: selectedLabelColor,
         bg: selectedLabelBg,
-        rotate
+        rotate,
+        opacity
       });
       showToast("Напис додано — його можна перетягувати по карті!");
     }
@@ -1764,12 +2048,25 @@
       });
       lines.push("  },");
     }
+    if (Array.isArray(data.schedule) && data.schedule.length > 0) {
+      lines.push("", "  // Графік очного навчання (III чверть)", "  schedule: [");
+      data.schedule.forEach((w, idx) => {
+        const comma = idx < data.schedule.length - 1 ? "," : "";
+        lines.push(
+          `    { id: ${JSON.stringify(w.id)}, start: ${JSON.stringify(w.start)}, end: ${JSON.stringify(w.end)}, label: ${JSON.stringify(w.label)}, classes: ${JSON.stringify(w.classes || [])} }${comma}`
+        );
+      });
+      lines.push("  ],");
+    }
     lines.push("", "  // Довільні написи на карті", "  annotations: [");
     const anns = Array.isArray(data.annotations) ? data.annotations : [];
     anns.forEach((a, idx) => {
       const comma = idx < anns.length - 1 ? "," : "";
+      const opacity = typeof a.opacity === "number" && !Number.isNaN(a.opacity)
+        ? Math.round(Math.min(1, Math.max(0.1, a.opacity)) * 100) / 100
+        : 1;
       lines.push(
-        `    { id: ${JSON.stringify(a.id)}, text: ${JSON.stringify(a.text)}, x: ${Math.round(a.x)}, y: ${Math.round(a.y)}, size: ${Number(a.size) || 22}, color: ${JSON.stringify(a.color || "#0F172A")}, bg: ${JSON.stringify(a.bg || "none")}, rotate: ${Number(a.rotate) || 0} }${comma}`
+        `    { id: ${JSON.stringify(a.id)}, text: ${JSON.stringify(a.text)}, x: ${Math.round(a.x)}, y: ${Math.round(a.y)}, size: ${Number(a.size) || 22}, color: ${JSON.stringify(a.color || "#0F172A")}, bg: ${JSON.stringify(a.bg || "none")}, rotate: ${Number(a.rotate) || 0}, opacity: ${opacity} }${comma}`
       );
     });
     lines.push("  ]", "};", "");
@@ -1827,6 +2124,9 @@
   // Initial setup
   pageTitle.textContent = data.title || "Карта укриття";
   pageSubtitle.textContent = data.subtitle || "";
+  detectedWeekId = detectCurrentWeekId();
+  activeWeekId = detectedWeekId || "all";
+  populateWeekSelector();
   if (window.innerWidth <= 900) {
     sidebar.classList.add("collapsed");
   }
