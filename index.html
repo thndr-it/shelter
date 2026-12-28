@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#ffffff" />
+  <title>Карта укриття — Розподіл класів</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        </svg>
+      </div>
+      <div>
+        <h1 id="pageTitle">Карта укриття</h1>
+        <p id="pageSubtitle" class="subtitle">Інтерактивний план розміщення класів</p>
+      </div>
+    </div>
+
+    <div class="search-wrap">
+      <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+      </svg>
+      <input
+        id="searchInput"
+        type="search"
+        placeholder="Пошук класу або приміщення (напр. 7-Б, 10-І, ГПД, 2.4)..."
+        autocomplete="off"
+        aria-label="Пошук класу або приміщення"
+      />
+      <button id="clearSearchBtn" class="clear-btn hidden" type="button" title="Очистити пошук" aria-label="Очистити пошук">&times;</button>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="toggleSidebarBtn" class="btn btn-secondary" type="button" title="Список приміщень">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+          <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+        </svg>
+        <span>Список</span>
+      </button>
+      <button id="printBtn" class="btn btn-secondary hide-mobile" type="button" title="Друкувати карту">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="6 9 6 2 18 2 18 9"/>
+          <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+          <rect x="6" y="14" width="12" height="8"/>
+        </svg>
+        <span class="hide-sm">Друк</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Edit Mode Banner -->
+  <div id="editBanner" class="edit-banner hidden">
+    <div class="edit-banner-info">
+      <strong>Режим редагування:</strong>
+      <span id="editHintText">клікніть на приміщення для зміни класів або перетягуйте/додавайте власні написи.</span>
+      <span id="unsavedBadge" class="unsaved-badge hidden">Є незбережені зміни</span>
+    </div>
+    <div class="edit-banner-actions">
+      <button id="addLabelBtn" class="btn btn-accent btn-sm" type="button">+ Додати напис</button>
+      <button id="copyDataBtn" class="btn btn-primary btn-sm" type="button">Скопіювати data.js</button>
+      <button id="downloadDataBtn" class="btn btn-secondary btn-sm" type="button">Завантажити data.js</button>
+      <button id="resetDraftBtn" class="btn btn-ghost btn-sm" type="button">Скинути</button>
+      <button id="exitEditBtn" class="btn btn-ghost btn-sm" type="button">Готово</button>
+    </div>
+  </div>
+
+  <!-- Filter Bar -->
+  <div class="filterbar">
+    <div class="zone-filters" id="zoneFilters">
+      <button id="toggleClassPickerBtn" class="chip chip-classes" type="button" aria-expanded="false" aria-controls="classPickerPanel">
+        <span>Класи 1–11</span>
+        <span class="chevron" aria-hidden="true">▾</span>
+      </button>
+      <button class="chip chip-active" data-zone="all" type="button">Усі приміщення</button>
+      <button class="chip" data-zone="1" type="button"><span class="dot dot-1"></span>1.1–1.7</button>
+      <button class="chip" data-zone="2" type="button"><span class="dot dot-2"></span>2.1–2.7</button>
+      <button class="chip" data-zone="3" type="button"><span class="dot dot-3"></span>3.1–3.5</button>
+    </div>
+    <div id="searchStatus" class="search-status"></div>
+  </div>
+
+  <!-- Quick Class Picker Panel (1–11) -->
+  <div id="classPickerPanel" class="class-picker-panel hidden" role="region" aria-label="Швидкий вибір класу">
+    <div class="class-picker-head">
+      <strong>Оберіть клас (1–11)</strong>
+      <button id="closeClassPickerBtn" class="icon-btn" type="button" aria-label="Закрити список класів">&times;</button>
+    </div>
+    <div id="classPickerGrid" class="class-picker-grid"></div>
+  </div>
+
+  <!-- Main Workspace -->
+  <main class="workspace">
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
+    <!-- Sidebar Directory -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <h2>Приміщення та класи</h2>
+        <button id="closeSidebarBtn" class="icon-btn" type="button" aria-label="Закрити список">&times;</button>
+      </div>
+      <div id="roomList" class="room-list"></div>
+      <div class="sidebar-footer">
+        <span id="updatedLabel"></span>
+      </div>
+    </aside>
+
+    <!-- Interactive Map Viewport -->
+    <section class="map-viewport" id="mapViewport">
+      <div class="map-stage" id="mapStage">
+        <svg
+          id="shelterSvg"
+          class="shelter-svg"
+          viewBox="0 0 2000 2000"
+          xmlns="http://www.w3.org/2000/svg"
+          role="img"
+          aria-label="Інтерактивна карта укриття"
+        >
+          <image href="map-bg.jpg" x="0" y="0" width="2000" height="2000" preserveAspectRatio="xMidYMid meet" />
+          <g id="roomsLayer"></g>
+          <g id="routeLayer"></g>
+          <g id="entrancesLayer"></g>
+          <g id="annotationsLayer"></g>
+        </svg>
+      </div>
+
+      <!-- Zoom Controls -->
+      <div class="zoom-controls" aria-label="Керування масштабом">
+        <button id="zoomInBtn" class="zoom-btn" type="button" title="Збільшити">+</button>
+        <button id="zoomOutBtn" class="zoom-btn" type="button" title="Зменшити">&minus;</button>
+        <button id="zoomResetBtn" class="zoom-btn zoom-btn-text" type="button" title="Скинути масштаб">100%</button>
+      </div>
+
+      <!-- Floating Selected Room Card -->
+      <div id="roomCard" class="room-card hidden" role="dialog" aria-live="polite">
+        <div class="room-card-head">
+          <div class="room-card-title">
+            <span id="cardBadge" class="badge"></span>
+            <span id="cardZone" class="card-zone"></span>
+          </div>
+          <button id="closeCardBtn" class="icon-btn" type="button" aria-label="Закрити">&times;</button>
+        </div>
+        <div id="cardClasses" class="card-classes"></div>
+        <p id="cardNote" class="card-note hidden"></p>
+        <div id="cardRouteBox" class="card-route-box hidden">
+          <div class="card-route-label">Маршрут від входу:</div>
+          <div id="cardRouteBtns" class="card-route-btns"></div>
+        </div>
+        <div class="room-card-actions">
+          <button id="cardFitRouteBtn" class="btn btn-secondary btn-sm" type="button">Весь маршрут</button>
+          <button id="cardZoomBtn" class="btn btn-secondary btn-sm" type="button">Наблизити</button>
+          <button id="cardEditBtn" class="btn btn-primary btn-sm hidden" type="button">Змінити класи</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Edit Room Modal -->
+  <div id="editModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="editModalTitle">Редагування приміщення</h3>
+        <button id="closeModalBtn" class="icon-btn" type="button" aria-label="Закрити">&times;</button>
+      </div>
+      <form id="editForm" class="modal-body">
+        <label class="field">
+          <span>Класи (через кому, для двох частин використовуйте <code>/</code>)</span>
+          <input id="editClassesInput" type="text" placeholder="Наприклад: 5-Г, 6-Г, 8-А" />
+        </label>
+        <label class="field">
+          <span>Примітка (необов'язково)</span>
+          <input id="editNoteInput" type="text" placeholder="Наприклад: Вхід зліва, біля сходів" />
+        </label>
+        <div class="modal-footer">
+          <button id="cancelModalBtn" class="btn btn-ghost" type="button">Скасувати</button>
+          <button class="btn btn-primary" type="submit">Зберегти</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit Label Modal -->
+  <div id="labelModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="labelModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="labelModalTitle">Напис на карті</h3>
+        <button id="closeLabelModalBtn" class="icon-btn" type="button" aria-label="Закрити">&times;</button>
+      </div>
+      <form id="labelForm" class="modal-body">
+        <label class="field">
+          <span>Текст напису (Enter для нового рядка)</span>
+          <textarea id="labelTextInput" rows="2" placeholder="Наприклад: Вхід №1, Медпункт, Запасний вихід..."></textarea>
+        </label>
+
+        <div class="field-row">
+          <label class="field flex-1">
+            <span>Розмір шрифту: <strong id="labelSizeVal">22</strong> px</span>
+            <input id="labelSizeInput" type="range" min="12" max="52" step="1" value="22" />
+          </label>
+          <label class="field flex-1">
+            <span>Поворот: <strong id="labelRotateVal">0</strong>°</span>
+            <input id="labelRotateInput" type="range" min="-180" max="180" step="5" value="0" />
+          </label>
+        </div>
+
+        <div class="rotate-presets">
+          <button type="button" class="btn btn-secondary btn-xs" data-rot="0">0°</button>
+          <button type="button" class="btn btn-secondary btn-xs" data-rot="-90">-90°</button>
+          <button type="button" class="btn btn-secondary btn-xs" data-rot="90">90°</button>
+        </div>
+
+        <div class="field">
+          <span>Колір тексту</span>
+          <div id="labelColorSwatches" class="swatches"></div>
+        </div>
+
+        <div class="field">
+          <span>Фон напису</span>
+          <div id="labelBgSwatches" class="swatches"></div>
+        </div>
+
+        <div class="modal-footer modal-footer-between">
+          <button id="deleteLabelBtn" class="btn btn-danger hidden" type="button">Видалити</button>
+          <div class="modal-footer-right">
+            <button id="cancelLabelModalBtn" class="btn btn-ghost" type="button">Скасувати</button>
+            <button class="btn btn-primary" type="submit">Зберегти</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
