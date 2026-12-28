@@ -344,8 +344,7 @@
   const cardRouteBox = document.getElementById("cardRouteBox");
   const cardRouteBtns = document.getElementById("cardRouteBtns");
   const closeCardBtn = document.getElementById("closeCardBtn");
-  const cardFitRouteBtn = document.getElementById("cardFitRouteBtn");
-  const cardZoomBtn = document.getElementById("cardZoomBtn");
+  const roomCardActions = document.getElementById("roomCardActions");
   const cardEditBtn = document.getElementById("cardEditBtn");
 
   const editBanner = document.getElementById("editBanner");
@@ -1395,12 +1394,11 @@
         cardRouteBtns.appendChild(btn);
       }
       cardRouteBox.classList.remove("hidden");
-      cardFitRouteBtn.classList.remove("hidden");
     } else {
       cardRouteBox.classList.add("hidden");
-      cardFitRouteBtn.classList.add("hidden");
     }
 
+    roomCardActions.classList.toggle("hidden", !editMode);
     cardEditBtn.classList.toggle("hidden", !editMode);
     roomCard.classList.remove("hidden");
   }
@@ -1866,14 +1864,6 @@
     renderMap();
     renderSidebar();
     renderRoomCard();
-  });
-
-  cardFitRouteBtn.addEventListener("click", () => {
-    fitRouteToViewport();
-  });
-
-  cardZoomBtn.addEventListener("click", () => {
-    if (selectedRoomId) focusOnRoom(selectedRoomId);
   });
 
   cardEditBtn.addEventListener("click", () => {
