@@ -1424,7 +1424,7 @@
   // Pan & Zoom helpers
   function applyTransform(animate = false) {
     mapStage.style.transition = animate ? "transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)" : "none";
-    mapStage.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+    mapStage.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`;
     zoomResetBtn.textContent = `${Math.round((scale / minScale) * 100)}%`;
   }
 
@@ -1471,87 +1471,97 @@
     applyTransform(animate);
   }
 
-  // Pointer drag & touch pinch
+  // Mouse drag & dedicated Touch pan/pinch (reliable in Telegram in-app WebView)
   let isPointerDown = false;
   let wasDragging = false;
   let startX = 0;
   let startY = 0;
   let startTx = 0;
   let startTy = 0;
-  const activePointers = new Map();
-  let pinchStartDist = null;
+  let touchMode = "none"; // "none" | "pan" | "pinch"
+  let pinchStartDist = 0;
   let pinchStartScale = 1;
   let pinchWorldX = 0;
   let pinchWorldY = 0;
+  let pinchRectLeft = 0;
+  let pinchRectTop = 0;
 
-  function beginPinch() {
+  function isMapInteractionBlockedTarget(target) {
+    return Boolean(
+      target.closest(".zoom-controls") ||
+      target.closest(".room-card") ||
+      (editMode && (
+        target.closest(".annotation-group") ||
+        target.closest(".room-badge-group") ||
+        target.closest(".room-text-group") ||
+        target.closest(".entrance-marker")
+      ))
+    );
+  }
+
+  function beginTouchPinch(t0, t1) {
     const rect = mapViewport.getBoundingClientRect();
-    const mid = getPinchMidpoint();
-    pinchStartDist = Math.max(10, getPinchDistance());
+    pinchRectLeft = rect.left;
+    pinchRectTop = rect.top;
+    const midX = (t0.clientX + t1.clientX) / 2;
+    const midY = (t0.clientY + t1.clientY) / 2;
+    pinchStartDist = Math.max(10, Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY));
     pinchStartScale = scale;
-    pinchWorldX = (mid.x - rect.left - tx) / scale;
-    pinchWorldY = (mid.y - rect.top - ty) / scale;
-    isPointerDown = false;
+    pinchWorldX = (midX - pinchRectLeft - tx) / scale;
+    pinchWorldY = (midY - pinchRectTop - ty) / scale;
+    touchMode = "pinch";
     wasDragging = true;
     mapViewport.classList.remove("dragging");
   }
 
-  mapViewport.addEventListener("pointerdown", (e) => {
-    if (
-      e.target.closest(".zoom-controls") ||
-      e.target.closest(".room-card") ||
-      (editMode && (
-        e.target.closest(".annotation-group") ||
-        e.target.closest(".room-badge-group") ||
-        e.target.closest(".room-text-group") ||
-        e.target.closest(".entrance-marker")
-      ))
-    ) return;
-    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    try { mapViewport.setPointerCapture(e.pointerId); } catch (_) {}
+  mapViewport.addEventListener("touchstart", (e) => {
+    if (isMapInteractionBlockedTarget(e.target)) return;
 
-    if (activePointers.size === 1) {
-      pinchStartDist = null;
-      isPointerDown = true;
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      touchMode = "pan";
       wasDragging = false;
-      startX = e.clientX;
-      startY = e.clientY;
+      startX = t.clientX;
+      startY = t.clientY;
       startTx = tx;
       startTy = ty;
-    } else if (activePointers.size === 2) {
-      beginPinch();
+    } else if (e.touches.length >= 2) {
+      e.preventDefault();
+      beginTouchPinch(e.touches[0], e.touches[1]);
     }
-  });
+  }, { passive: false });
 
-  mapViewport.addEventListener("pointermove", (e) => {
-    if (!activePointers.has(e.pointerId)) return;
-    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  mapViewport.addEventListener("touchmove", (e) => {
+    if (touchMode === "none") return;
+    e.preventDefault();
 
-    if (activePointers.size >= 2) {
-      if (!pinchStartDist) {
-        beginPinch();
+    if (e.touches.length >= 2) {
+      if (touchMode !== "pinch") {
+        beginTouchPinch(e.touches[0], e.touches[1]);
         return;
       }
-      const dist = getPinchDistance();
-      const mid = getPinchMidpoint();
-      if (dist > 0) {
-        const rect = mapViewport.getBoundingClientRect();
-        const nextScale = Math.min(
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      const dist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+      const midX = (t0.clientX + t1.clientX) / 2;
+      const midY = (t0.clientY + t1.clientY) / 2;
+      if (dist > 0 && pinchStartDist > 0) {
+        scale = Math.min(
           maxScale,
           Math.max(minScale * 0.8, pinchStartScale * (dist / pinchStartDist))
         );
-        scale = nextScale;
-        tx = (mid.x - rect.left) - pinchWorldX * scale;
-        ty = (mid.y - rect.top) - pinchWorldY * scale;
+        tx = (midX - pinchRectLeft) - pinchWorldX * scale;
+        ty = (midY - pinchRectTop) - pinchWorldY * scale;
         applyTransform(false);
         wasDragging = true;
       }
       return;
     }
 
-    if (isPointerDown) {
-      const dx = e.clientX - startX;
-      const dy = e.clientY - startY;
+    if (touchMode === "pan" && e.touches.length === 1) {
+      const t = e.touches[0];
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
       if (Math.hypot(dx, dy) > 5) {
         wasDragging = true;
         mapViewport.classList.add("dragging");
@@ -1562,49 +1572,72 @@
         applyTransform(false);
       }
     }
-  });
+  }, { passive: false });
 
-  function endPointer(e) {
-    if (!activePointers.has(e.pointerId)) return;
-    activePointers.delete(e.pointerId);
+  function endTouch(e) {
+    if (touchMode === "none") return;
 
-    if (activePointers.size >= 2) {
-      // Переприв'язуємо pinch до решти двох пальців без стрибка
-      beginPinch();
-    } else if (activePointers.size === 1) {
-      // Після відпускання одного пальця плавно продовжуємо перетягування іншим без скидання координат
-      pinchStartDist = null;
-      const remaining = activePointers.values().next().value;
-      startX = remaining.x;
-      startY = remaining.y;
+    if (e.touches.length >= 2) {
+      beginTouchPinch(e.touches[0], e.touches[1]);
+    } else if (e.touches.length === 1) {
+      const t = e.touches[0];
+      touchMode = "pan";
+      startX = t.clientX;
+      startY = t.clientY;
       startTx = tx;
       startTy = ty;
-      isPointerDown = true;
       wasDragging = true;
     } else {
-      pinchStartDist = null;
-      isPointerDown = false;
+      touchMode = "none";
       mapViewport.classList.remove("dragging");
-      setTimeout(() => { wasDragging = false; }, 60);
+      setTimeout(() => { wasDragging = false; }, 80);
     }
   }
 
-  mapViewport.addEventListener("pointerup", endPointer);
-  mapViewport.addEventListener("pointercancel", endPointer);
+  mapViewport.addEventListener("touchend", endTouch, { passive: false });
+  mapViewport.addEventListener("touchcancel", endTouch, { passive: false });
 
-  // Захист від конфлікту з нативним pinch-zoom у Safari на iOS
+  // Mouse / pen drag on desktop (touch is handled exclusively by touch* above)
+  mapViewport.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") return;
+    if (isMapInteractionBlockedTarget(e.target)) return;
+    try { mapViewport.setPointerCapture(e.pointerId); } catch (_) {}
+    isPointerDown = true;
+    wasDragging = false;
+    startX = e.clientX;
+    startY = e.clientY;
+    startTx = tx;
+    startTy = ty;
+  });
+
+  mapViewport.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch" || !isPointerDown) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (Math.hypot(dx, dy) > 5) {
+      wasDragging = true;
+      mapViewport.classList.add("dragging");
+    }
+    if (wasDragging) {
+      tx = startTx + dx;
+      ty = startTy + dy;
+      applyTransform(false);
+    }
+  });
+
+  function endMousePointer(e) {
+    if (e.pointerType === "touch" || !isPointerDown) return;
+    isPointerDown = false;
+    mapViewport.classList.remove("dragging");
+    setTimeout(() => { wasDragging = false; }, 30);
+  }
+
+  mapViewport.addEventListener("pointerup", endMousePointer);
+  mapViewport.addEventListener("pointercancel", endMousePointer);
+
+  // Захист від конфлікту з нативним pinch-zoom у Safari / Telegram iOS
   mapViewport.addEventListener("gesturestart", (e) => e.preventDefault());
   mapViewport.addEventListener("gesturechange", (e) => e.preventDefault());
-
-  function getPinchDistance() {
-    const pts = Array.from(activePointers.values());
-    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-  }
-
-  function getPinchMidpoint() {
-    const pts = Array.from(activePointers.values());
-    return { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
-  }
 
   mapViewport.addEventListener("wheel", (e) => {
     e.preventDefault();
