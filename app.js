@@ -1,6 +1,6 @@
 (() => {
   const SVG_NS = "http://www.w3.org/2000/svg";
-  const STORAGE_KEY = "shelter_map_draft_v1";
+  const STORAGE_KEY = "shelter_map_draft_v1"; 
 
   // Точна геометрія приміщень на плані 2000x2000 px
   const ROOM_LAYOUT = {
