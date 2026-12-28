@@ -1,6 +1,6 @@
 (() => {
   const SVG_NS = "http://www.w3.org/2000/svg";
-  const STORAGE_KEY = "shelter_map_draft_v1"; 
+  const STORAGE_KEY = "shelter_map_draft_v1";
 
   // Точна геометрія приміщень на плані 2000x2000 px
   const ROOM_LAYOUT = {
@@ -1479,7 +1479,22 @@
   let startTx = 0;
   let startTy = 0;
   const activePointers = new Map();
-  let lastPinchDist = null;
+  let pinchStartDist = null;
+  let pinchStartScale = 1;
+  let pinchWorldX = 0;
+  let pinchWorldY = 0;
+
+  function beginPinch() {
+    const rect = mapViewport.getBoundingClientRect();
+    const mid = getPinchMidpoint();
+    pinchStartDist = Math.max(10, getPinchDistance());
+    pinchStartScale = scale;
+    pinchWorldX = (mid.x - rect.left - tx) / scale;
+    pinchWorldY = (mid.y - rect.top - ty) / scale;
+    isPointerDown = false;
+    wasDragging = true;
+    mapViewport.classList.remove("dragging");
+  }
 
   mapViewport.addEventListener("pointerdown", (e) => {
     if (
@@ -1493,9 +1508,10 @@
       ))
     ) return;
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    mapViewport.setPointerCapture(e.pointerId);
+    try { mapViewport.setPointerCapture(e.pointerId); } catch (_) {}
 
     if (activePointers.size === 1) {
+      pinchStartDist = null;
       isPointerDown = true;
       wasDragging = false;
       startX = e.clientX;
@@ -1503,7 +1519,7 @@
       startTx = tx;
       startTy = ty;
     } else if (activePointers.size === 2) {
-      lastPinchDist = getPinchDistance();
+      beginPinch();
     }
   });
 
@@ -1511,14 +1527,25 @@
     if (!activePointers.has(e.pointerId)) return;
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    if (activePointers.size === 2) {
+    if (activePointers.size >= 2) {
+      if (!pinchStartDist) {
+        beginPinch();
+        return;
+      }
       const dist = getPinchDistance();
       const mid = getPinchMidpoint();
-      if (lastPinchDist && dist > 0) {
-        zoomAroundPoint(dist / lastPinchDist, mid.x, mid.y, false);
+      if (dist > 0) {
+        const rect = mapViewport.getBoundingClientRect();
+        const nextScale = Math.min(
+          maxScale,
+          Math.max(minScale * 0.8, pinchStartScale * (dist / pinchStartDist))
+        );
+        scale = nextScale;
+        tx = (mid.x - rect.left) - pinchWorldX * scale;
+        ty = (mid.y - rect.top) - pinchWorldY * scale;
+        applyTransform(false);
         wasDragging = true;
       }
-      lastPinchDist = dist;
       return;
     }
 
@@ -1538,17 +1565,36 @@
   });
 
   function endPointer(e) {
+    if (!activePointers.has(e.pointerId)) return;
     activePointers.delete(e.pointerId);
-    if (activePointers.size < 2) lastPinchDist = null;
-    if (activePointers.size === 0) {
+
+    if (activePointers.size >= 2) {
+      // Переприв'язуємо pinch до решти двох пальців без стрибка
+      beginPinch();
+    } else if (activePointers.size === 1) {
+      // Після відпускання одного пальця плавно продовжуємо перетягування іншим без скидання координат
+      pinchStartDist = null;
+      const remaining = activePointers.values().next().value;
+      startX = remaining.x;
+      startY = remaining.y;
+      startTx = tx;
+      startTy = ty;
+      isPointerDown = true;
+      wasDragging = true;
+    } else {
+      pinchStartDist = null;
       isPointerDown = false;
       mapViewport.classList.remove("dragging");
-      setTimeout(() => { wasDragging = false; }, 30);
+      setTimeout(() => { wasDragging = false; }, 60);
     }
   }
 
   mapViewport.addEventListener("pointerup", endPointer);
   mapViewport.addEventListener("pointercancel", endPointer);
+
+  // Захист від конфлікту з нативним pinch-zoom у Safari на iOS
+  mapViewport.addEventListener("gesturestart", (e) => e.preventDefault());
+  mapViewport.addEventListener("gesturechange", (e) => e.preventDefault());
 
   function getPinchDistance() {
     const pts = Array.from(activePointers.values());
@@ -2138,6 +2184,12 @@
   renderSidebar();
   fitMapToViewport(false);
 
-  window.addEventListener("resize", () => fitMapToViewport(false));
+  let lastViewportWidth = window.innerWidth;
+  window.addEventListener("resize", () => {
+    // На мобільних згортання адресного рядка змінює лише висоту — не скидаємо зум користувача
+    if (Math.abs(window.innerWidth - lastViewportWidth) > 20) {
+      lastViewportWidth = window.innerWidth;
+      fitMapToViewport(false);
+    }
+  });
 })();
- 
